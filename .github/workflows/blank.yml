@@ -41,8 +41,8 @@ jobs:
                   applicationId = "com.pop.backup"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 3
-                  versionName = "1.2"
+                  versionCode = 4
+                  versionName = "1.3"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -228,6 +228,7 @@ jobs:
             .grp-m { display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 14px; }
             .bub-m { background: rgba(98,114,148,0.85); color: #fff; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.4; margin-bottom: 6px; max-width: 78%; white-space: pre-wrap; word-break: break-word; }
             .bub-img { max-width: 200px; border-radius: 12px; margin-bottom: 6px; display: block; }
+            .bub-stk { width: 120px; height: 120px; object-fit: contain; margin-bottom: 6px; display: block; }
             .composer { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; color: #222; padding: 8px 10px; border-top: 1px solid #ddd; z-index: 10; }
             .c-top { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
             .s-btn { border: none; background: #eee; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; color: #555; }
@@ -250,6 +251,9 @@ jobs:
             .r-add button { background: #6c5ce7; color: #fff; border: none; border-radius: 8px; padding: 0 14px; font-weight: bold; }
             .d-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
             .d-chip { background: #f3f0ff; color: #6c5ce7; border: 1px solid #d9d0ff; border-radius: 12px; padding: 5px 10px; font-size: 12px; font-weight: bold; }
+            .stk-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+            .stk-item { background: #f5f5f5; border-radius: 10px; padding: 4px; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; }
+            .stk-item img { width: 100%; height: 100%; object-fit: contain; }
           </style>
           </head>
           <body>
@@ -277,10 +281,22 @@ jobs:
               </div>
               <div class="c-row">
                 <button class="s-btn" onclick="document.getElementById('pIn').click()">🖼️</button>
+                <button class="s-btn" onclick="openStickers()">😊</button>
                 <input type="file" id="pIn" accept="image/*" style="display:none" onchange="addPhoto(event)">
                 <input type="text" id="msgIn" placeholder="메시지 직접 입력...">
                 <button class="send" onclick="addMsg()">저장</button>
               </div>
+            </div>
+          </div>
+
+          <div class="modal" id="stkModal">
+            <div class="mbox">
+              <h3 style="margin-top:0">😊 스티커 보관함</h3>
+              <div id="stkGrid" class="stk-grid"></div>
+              <input type="file" id="stkSheetIn" accept="image/*" style="display:none" onchange="importStickerSheet(event)">
+              <button class="mbtn" onclick="document.getElementById('stkSheetIn').click()">4×6 스티커 모음 불러오기</button>
+              <button class="mbtn gray" onclick="clearStickers()">스티커 전체 초기화</button>
+              <button class="mbtn gray" onclick="closeStickers()">닫기</button>
             </div>
           </div>
 
@@ -324,6 +340,7 @@ jobs:
           <script>
             var appData = {
               activeId: 'r_1',
+              stickers: [],
               rooms: [{ id: 'r_1', name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', msgs: [] }]
             };
             var sender = 'a', delMode = false;
@@ -341,7 +358,10 @@ jobs:
                 var raw = window.Android.loadData();
                 if (raw) {
                   var parsed = JSON.parse(raw);
-                  if (parsed.rooms && parsed.rooms.length) appData = parsed;
+                  if (parsed.rooms && parsed.rooms.length) {
+                    appData = parsed;
+                    if (!appData.stickers) appData.stickers = [];
+                  }
                 }
               } catch(e) {}
               render();
@@ -382,6 +402,83 @@ jobs:
               });
               e.target.value = '';
             }
+            function openStickers() {
+              var grid = document.getElementById('stkGrid');
+              if (!appData.stickers || !appData.stickers.length) {
+                grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:#888;font-size:13px;padding:16px 0;">아래 버튼을 눌러 4×6 스티커 이미지를 불러오세요.</div>';
+              } else {
+                grid.innerHTML = appData.stickers.map(function(url, idx) {
+                  return '<div class="stk-item" onclick="sendSticker(' + idx + ')"><img src="' + url + '"></div>';
+                }).join('');
+              }
+              document.getElementById('stkModal').style.display = 'flex';
+            }
+            function closeStickers() { document.getElementById('stkModal').style.display = 'none'; }
+            function sendSticker(idx) {
+              var url = appData.stickers[idx];
+              if (!url) return;
+              getRoom().msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'stk', val: url });
+              save(); render(); closeStickers();
+            }
+            function clearStickers() {
+              if (!confirm('저장된 스티커를 모두 지울까요?')) return;
+              appData.stickers = []; save(); openStickers();
+            }
+            function removeOuterWhite(ctx, w, h) {
+              var imgData = ctx.getImageData(0, 0, w, h);
+              var d = imgData.data;
+              var vis = new Uint8Array(w * h);
+              var q = new Int32Array(w * h);
+              var head = 0, tail = 0;
+              function tryPush(x, y) {
+                var idx = y * w + x;
+                if (vis[idx]) return;
+                var p = idx * 4;
+                if (d[p] > 235 && d[p+1] > 235 && d[p+2] > 235) {
+                  vis[idx] = 1;
+                  q[tail++] = idx;
+                }
+              }
+              tryPush(0, 0); tryPush(w - 1, 0);
+              while (head < tail) {
+                var cur = q[head++];
+                d[cur * 4 + 3] = 0;
+                var cx = cur % w, cy = (cur / w) | 0;
+                if (cx > 0) tryPush(cx - 1, cy);
+                if (cx < w - 1) tryPush(cx + 1, cy);
+                if (cy > 0) tryPush(cx, cy - 1);
+                if (cy < h - 1) tryPush(cx, cy + 1);
+              }
+              ctx.putImageData(imgData, 0, 0);
+            }
+            function importStickerSheet(e) {
+              var f = e.target.files[0]; if (!f) return;
+              var r = new FileReader();
+              r.onload = function(ev) {
+                var img = new Image();
+                img.onload = function() {
+                  var cols = 4, rows = 6;
+                  var sw = img.width / cols, sh = img.height / rows;
+                  var tw = 150, th = Math.round(150 * sh / sw);
+                  var c = document.createElement('canvas'); c.width = tw; c.height = th;
+                  var ctx = c.getContext('2d');
+                  var list = [];
+                  for (var row = 0; row < rows; row++) {
+                    for (var col = 0; col < cols; col++) {
+                      ctx.clearRect(0, 0, tw, th);
+                      ctx.drawImage(img, col * sw, row * sh, sw, sh, 0, 0, tw, th);
+                      removeOuterWhite(ctx, tw, th);
+                      list.push(c.toDataURL('image/png'));
+                    }
+                  }
+                  appData.stickers = appData.stickers.concat(list);
+                  save(); openStickers();
+                };
+                img.src = ev.target.result;
+              };
+              r.readAsDataURL(f);
+              e.target.value = '';
+            }
             function setImg(e, key) {
               var f = e.target.files[0]; if (!f) return;
               resizeImg(f, key==='av'?200:900, function(url) { getRoom()[key] = url; save(); render(); });
@@ -415,9 +512,13 @@ jobs:
                 var j = i;
                 while (j < r.msgs.length && r.msgs[j].s === m.s && r.msgs[j].d === m.d && r.msgs[j].t === m.t) {
                   var cur = r.msgs[j];
-                  groupHtml += cur.type === 'img'
-                    ? '<img class="bub-img" src="' + cur.val + '" onclick="delMsg(' + cur.id + ')">'
-                    : '<div class="' + (cur.s==='a'?'bub-a':'bub-m') + '" onclick="delMsg(' + cur.id + ')">' + cur.val.replace(/</g,'&lt;') + '</div>';
+                  if (cur.type === 'stk') {
+                    groupHtml += '<img class="bub-stk" src="' + cur.val + '" onclick="delMsg(' + cur.id + ')">';
+                  } else if (cur.type === 'img') {
+                    groupHtml += '<img class="bub-img" src="' + cur.val + '" onclick="delMsg(' + cur.id + ')">';
+                  } else {
+                    groupHtml += '<div class="' + (cur.s==='a'?'bub-a':'bub-m') + '" onclick="delMsg(' + cur.id + ')">' + cur.val.replace(/</g,'&lt;') + '</div>';
+                  }
                   j++;
                 }
                 if (m.s === 'a') {
