@@ -69,4 +69,432 @@ jobs:
                   <receiver
                       android:name=".MacroReceiver"
                       android:exported="true">
-                      
+                      <intent-filter>
+                          <action android:name="com.pop.backup.NEW_MSG" />
+                      </intent-filter>
+                  </receiver>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/pop/backup/MainActivity.kt
+          package com.pop.backup
+
+          import android.app.Activity
+          import android.content.*
+          import android.net.Uri
+          import android.os.Bundle
+          import android.webkit.*
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+          import java.text.SimpleDateFormat
+          import java.util.*
+
+          class MainActivity : Activity() {
+              private lateinit var webView: WebView
+              private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  webView = WebView(this)
+                  setContentView(webView)
+                  webView.settings.apply {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      allowFileAccess = true
+                  }
+                  webView.addJavascriptInterface(AppBridge(this), "Android")
+                  webView.webChromeClient = object : WebChromeClient() {
+                      override fun onShowFileChooser(
+                          wv: WebView?, cb: ValueCallback<Array<Uri>>?, params: FileChooserParams?
+                      ): Boolean {
+                          fileCallback?.onReceiveValue(null)
+                          fileCallback = cb
+                          val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                              type = "*/*"
+                              addCategory(Intent.CATEGORY_OPENABLE)
+                          }
+                          startActivityForResult(Intent.createChooser(intent, "파일 선택"), 1001)
+                          return true
+                      }
+                  }
+                  webView.loadUrl("file:///android_asset/index.html")
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  webView.evaluateJavascript("if(window.reloadFromNative) reloadFromNative();", null)
+              }
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  if (requestCode == 1001) {
+                      val result = if (resultCode == RESULT_OK && data?.data != null) arrayOf(data.data!!) else null
+                      fileCallback?.onReceiveValue(result)
+                      fileCallback = null
+                  }
+              }
+          }
+
+          class AppBridge(private val ctx: Context) {
+              private fun dataFile() = File(ctx.filesDir, "pop_data.json")
+              @JavascriptInterface
+              fun loadData(): String {
+                  val f = dataFile()
+                  return if (f.exists()) f.readText() else ""
+              }
+              @JavascriptInterface
+              fun saveData(json: String) {
+                  dataFile().writeText(json)
+              }
+          }
+
+          class MacroReceiver : BroadcastReceiver() {
+              override fun onReceive(context: Context, intent: Intent) {
+                  if (intent.action != "com.pop.backup.NEW_MSG") return
+                  val text = intent.getStringExtra("text")?.trim() ?: return
+                  if (text.isEmpty()) return
+                  val senderName = intent.getStringExtra("sender")?.trim()?.ifEmpty { "아티스트" } ?: "아티스트"
+                  val file = File(context.filesDir, "pop_data.json")
+                  val root = if (file.exists()) {
+                      try { JSONObject(file.readText()) } catch (e: Exception) { JSONObject() }
+                  } else JSONObject()
+                  val rooms = root.optJSONArray("rooms") ?: JSONArray()
+                  var targetRoom: JSONObject? = null
+                  for (i in 0 until rooms.length()) {
+                      val r = rooms.getJSONObject(i)
+                      if (r.optString("name") == senderName) {
+                          targetRoom = r
+                          break
+                      }
+                  }
+                  if (targetRoom == null) {
+                      val newId = "r_" + System.currentTimeMillis()
+                      targetRoom = JSONObject().apply {
+                          put("id", newId)
+                          put("name", senderName)
+                          put("sub", "함께한지 1일")
+                          put("av", "")
+                          put("bg", "")
+                          put("msgs", JSONArray())
+                      }
+                      rooms.put(targetRoom)
+                      if (!root.has("activeId")) root.put("activeId", newId)
+                  }
+                  val msgs = targetRoom.optJSONArray("msgs") ?: JSONArray()
+                  val now = Date()
+                  val msg = JSONObject().apply {
+                      put("id", System.currentTimeMillis())
+                      put("s", "a")
+                      put("d", SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(now))
+                      put("t", SimpleDateFormat("HH:mm", Locale.getDefault()).format(now))
+                      put("type", "txt")
+                      put("val", text)
+                  }
+                  msgs.put(msg)
+                  targetRoom.put("msgs", msgs)
+                  root.put("rooms", rooms)
+                  file.writeText(root.toString())
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/assets/index.html
+          <!DOCTYPE html>
+          <html lang="ko">
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            * { box-sizing: border-box; font-family: sans-serif; }
+            body { margin: 0; background: #1e1e1e center/cover fixed no-repeat; color: #fff; min-height: 100vh; display: flex; flex-direction: column; }
+            .dim { background: rgba(0,0,0,0.45); flex: 1; display: flex; flex-direction: column; }
+            header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: rgba(0,0,0,0.5); position: sticky; top: 0; z-index: 5; }
+            header button { background: none; border: none; color: #fff; font-size: 19px; padding: 4px 6px; }
+            .h-side { display: flex; align-items: center; gap: 2px; min-width: 64px; }
+            .h-side.right { justify-content: flex-end; }
+            .h-center { text-align: center; cursor: pointer; flex: 1; }
+            .h-name { font-size: 16px; font-weight: bold; }
+            .h-sub { font-size: 12px; color: #ddd; }
+            #chatArea { flex: 1; padding: 12px 14px 120px; }
+            .date-div { text-align: center; margin: 14px 0; scroll-margin-top: 72px; }
+            .date-pill { background: rgba(0,0,0,0.5); padding: 4px 12px; border-radius: 12px; font-size: 12px; }
+            .grp-a { display: flex; gap: 8px; margin-bottom: 14px; align-items: flex-start; }
+            .avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: #555; flex-shrink: 0; }
+            .col { display: flex; flex-direction: column; align-items: flex-start; max-width: 78%; }
+            .meta { font-size: 12px; color: #eee; margin-bottom: 5px; display: flex; align-items: center; gap: 4px; }
+            .badge { background: #fff; color: #222; border-radius: 50%; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; }
+            .bub-a { background: #fff; color: #111; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.4; margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
+            .grp-m { display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 14px; }
+            .bub-m { background: rgba(98,114,148,0.85); color: #fff; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.4; margin-bottom: 6px; max-width: 78%; white-space: pre-wrap; word-break: break-word; }
+            .bub-img { max-width: 200px; border-radius: 12px; margin-bottom: 6px; display: block; }
+            .composer { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; color: #222; padding: 8px 10px; border-top: 1px solid #ddd; z-index: 10; }
+            .c-top { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
+            .s-btn { border: none; background: #eee; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; color: #555; }
+            .s-btn.on { background: #6c5ce7; color: #fff; }
+            .dt { border: 1px solid #ccc; border-radius: 8px; padding: 2px 5px; font-size: 11px; }
+            .c-row { display: flex; gap: 6px; align-items: center; }
+            #msgIn { flex: 1; border: 1px solid #ccc; border-radius: 18px; padding: 8px 12px; font-size: 14px; }
+            .send { background: #6c5ce7; color: #fff; border: none; border-radius: 16px; padding: 8px 14px; font-weight: bold; }
+            .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 50; justify-content: center; align-items: center; padding: 16px; }
+            .mbox { background: #fff; color: #222; width: 100%; max-width: 400px; border-radius: 14px; padding: 16px; max-height: 85vh; overflow-y: auto; }
+            .mbox input { width: 100%; padding: 8px; margin: 4px 0 10px; border: 1px solid #ccc; border-radius: 8px; }
+            .mbtn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-weight: bold; margin-top: 6px; background: #6c5ce7; color: #fff; }
+            .mbtn.gray { background: #eee; color: #333; }
+            .r-item { display: flex; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid #eee; border-radius: 10px; margin-bottom: 8px; }
+            .r-item.active { border-color: #6c5ce7; background: #f3f0ff; }
+            .r-name { font-weight: bold; flex: 1; }
+            .r-del { background: #ff6b6b; color: #fff; border: none; border-radius: 6px; padding: 4px 8px; font-size: 12px; margin-left: 8px; }
+            .r-add { display: flex; gap: 6px; margin-top: 10px; }
+            .r-add input { margin: 0; flex: 1; }
+            .r-add button { background: #6c5ce7; color: #fff; border: none; border-radius: 8px; padding: 0 14px; font-weight: bold; }
+            .d-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+            .d-chip { background: #f3f0ff; color: #6c5ce7; border: 1px solid #d9d0ff; border-radius: 12px; padding: 5px 10px; font-size: 12px; font-weight: bold; }
+          </style>
+          </head>
+          <body>
+          <div class="dim">
+            <header>
+              <div class="h-side">
+                <button onclick="openSet()">⚙️</button>
+              </div>
+              <div class="h-center" onclick="openRooms()">
+                <div class="h-name" id="dName">아티스트 이름 ∨</div>
+                <div class="h-sub" id="dSub">함께한지 1일</div>
+              </div>
+              <div class="h-side right">
+                <button onclick="openDateSearch()">📅</button>
+                <button onclick="toggleDel()" id="delBtn">🗑️</button>
+              </div>
+            </header>
+            <div id="chatArea"></div>
+            <div class="composer">
+              <div class="c-top">
+                <button class="s-btn on" id="bA" onclick="setS('a')">아티스트</button>
+                <button class="s-btn" id="bM" onclick="setS('m')">나</button>
+                <input type="date" id="inD" class="dt">
+                <input type="time" id="inT" class="dt">
+              </div>
+              <div class="c-row">
+                <button class="s-btn" onclick="document.getElementById('pIn').click()">🖼️</button>
+                <input type="file" id="pIn" accept="image/*" style="display:none" onchange="addPhoto(event)">
+                <input type="text" id="msgIn" placeholder="메시지 직접 입력...">
+                <button class="send" onclick="addMsg()">저장</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal" id="roomModal">
+            <div class="mbox">
+              <h3 style="margin-top:0">💬 채팅방 목록</h3>
+              <div id="roomList"></div>
+              <div class="r-add">
+                <input type="text" id="newRoomIn" placeholder="새 아티스트 이름 입력">
+                <button onclick="addRoom()">추가</button>
+              </div>
+              <button class="mbtn gray" onclick="closeRooms()">닫기</button>
+            </div>
+          </div>
+
+          <div class="modal" id="dateModal">
+            <div class="mbox">
+              <h3 style="margin-top:0">📅 날짜 검색</h3>
+              <div class="r-add" style="margin-top:0;margin-bottom:12px;">
+                <input type="date" id="searchDateIn">
+                <button onclick="jumpToDate(document.getElementById('searchDateIn').value)">이동</button>
+              </div>
+              <div style="font-size:12px;color:#666;margin-bottom:4px;">저장된 날짜 바로가기</div>
+              <div id="dateList" class="d-chips"></div>
+              <button class="mbtn gray" onclick="closeDateSearch()">닫기</button>
+            </div>
+          </div>
+
+          <div class="modal" id="setModal">
+            <div class="mbox">
+              <h3 style="margin-top:0">⚙️ 현재 채팅방 꾸미기</h3>
+              <label>아티스트 이름 (알림 이름과 일치시키면 자동 분류)</label><input type="text" id="sName">
+              <label>상단 문구</label><input type="text" id="sSub">
+              <label>프로필 사진</label><input type="file" accept="image/*" onchange="setImg(event,'av')">
+              <label>배경 사진</label><input type="file" accept="image/*" onchange="setImg(event,'bg')">
+              <button class="mbtn" onclick="saveSet()">저장</button>
+              <button class="mbtn gray" onclick="closeSet()">닫기</button>
+            </div>
+          </div>
+
+          <script>
+            var appData = {
+              activeId: 'r_1',
+              rooms: [{ id: 'r_1', name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', msgs: [] }]
+            };
+            var sender = 'a', delMode = false;
+            var now = new Date();
+            document.getElementById('inD').value = now.toISOString().slice(0,10);
+            document.getElementById('inT').value = now.toTimeString().slice(0,5);
+
+            function getRoom() {
+              var r = appData.rooms.find(function(x){ return x.id === appData.activeId; });
+              if (!r) { r = appData.rooms[0]; appData.activeId = r.id; }
+              return r;
+            }
+            function reloadFromNative() {
+              try {
+                var raw = window.Android.loadData();
+                if (raw) {
+                  var parsed = JSON.parse(raw);
+                  if (parsed.rooms && parsed.rooms.length) appData = parsed;
+                }
+              } catch(e) {}
+              render();
+            }
+            function save() { try { window.Android.saveData(JSON.stringify(appData)); } catch(e) {} }
+            function setS(s) {
+              sender = s;
+              document.getElementById('bA').className = 's-btn' + (s==='a'?' on':'');
+              document.getElementById('bM').className = 's-btn' + (s==='m'?' on':'');
+            }
+            function toggleDel() { delMode = !delMode; document.getElementById('delBtn').textContent = delMode ? '✅' : '🗑️'; }
+            function addMsg() {
+              var el = document.getElementById('msgIn'), txt = el.value.trim();
+              if (!txt) return;
+              getRoom().msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'txt', val: txt });
+              el.value = ''; save(); render();
+            }
+            function resizeImg(file, maxW, cb) {
+              var r = new FileReader();
+              r.onload = function(e) {
+                var img = new Image();
+                img.onload = function() {
+                  var w = img.width, h = img.height;
+                  if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+                  var c = document.createElement('canvas'); c.width = w; c.height = h;
+                  c.getContext('2d').drawImage(img, 0, 0, w, h);
+                  cb(c.toDataURL('image/jpeg', 0.8));
+                };
+                img.src = e.target.result;
+              };
+              r.readAsDataURL(file);
+            }
+            function addPhoto(e) {
+              var f = e.target.files[0]; if (!f) return;
+              resizeImg(f, 800, function(url) {
+                getRoom().msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'img', val: url });
+                save(); render();
+              });
+              e.target.value = '';
+            }
+            function setImg(e, key) {
+              var f = e.target.files[0]; if (!f) return;
+              resizeImg(f, key==='av'?200:900, function(url) { getRoom()[key] = url; save(); render(); });
+            }
+            function delMsg(id) {
+              if (!delMode || !confirm('삭제할까요?')) return;
+              var r = getRoom();
+              r.msgs = r.msgs.filter(function(m){ return m.id !== id; });
+              save(); render();
+            }
+            function fmtTime(t) {
+              if (!t) return '';
+              var p = t.split(':'), h = +p[0], m = p[1];
+              return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + m;
+            }
+            function render() {
+              var r = getRoom();
+              document.getElementById('dName').textContent = r.name + ' ∨';
+              document.getElementById('dSub').textContent = r.sub;
+              document.body.style.backgroundImage = r.bg ? 'url(' + r.bg + ')' : 'none';
+              r.msgs.sort(function(a,b){ return (a.d+a.t).localeCompare(b.d+b.t) || a.id - b.id; });
+              var html = '', lastD = '';
+              var i = 0;
+              while (i < r.msgs.length) {
+                var m = r.msgs[i];
+                if (m.d !== lastD) {
+                  html += '<div class="date-div" id="date-' + m.d + '"><span class="date-pill">' + m.d + '</span></div>';
+                  lastD = m.d;
+                }
+                var groupHtml = '';
+                var j = i;
+                while (j < r.msgs.length && r.msgs[j].s === m.s && r.msgs[j].d === m.d && r.msgs[j].t === m.t) {
+                  var cur = r.msgs[j];
+                  groupHtml += cur.type === 'img'
+                    ? '<img class="bub-img" src="' + cur.val + '" onclick="delMsg(' + cur.id + ')">'
+                    : '<div class="' + (cur.s==='a'?'bub-a':'bub-m') + '" onclick="delMsg(' + cur.id + ')">' + cur.val.replace(/</g,'&lt;') + '</div>';
+                  j++;
+                }
+                if (m.s === 'a') {
+                  var av = r.av ? '<img class="avatar" src="' + r.av + '">' : '<div class="avatar"></div>';
+                  html += '<div class="grp-a">' + av + '<div class="col"><div class="meta">' + r.name + ' <span class="badge">✓</span> ' + fmtTime(m.t) + '</div>' + groupHtml + '</div></div>';
+                } else {
+                  html += '<div class="grp-m"><div class="meta">나 ' + fmtTime(m.t) + '</div>' + groupHtml + '</div>';
+                }
+                i = j;
+              }
+              if (!r.msgs.length) html = '<div class="date-div"><span class="date-pill">상단 이름을 눌러 채팅방을 추가하거나 ⚙️에서 꾸며보세요.</span></div>';
+              document.getElementById('chatArea').innerHTML = html;
+            }
+            function openDateSearch() {
+              var r = getRoom();
+              var dates = [];
+              r.msgs.forEach(function(m){ if (dates.indexOf(m.d) === -1) dates.push(m.d); });
+              dates.sort().reverse();
+              document.getElementById('searchDateIn').value = dates[0] || new Date().toISOString().slice(0,10);
+              var html = dates.length
+                ? dates.map(function(d){ return '<button class="d-chip" onclick="jumpToDate(\'' + d + '\')">' + d + '</button>'; }).join('')
+                : '<span style="font-size:12px;color:#999;">저장된 메시지가 없습니다.</span>';
+              document.getElementById('dateList').innerHTML = html;
+              document.getElementById('dateModal').style.display = 'flex';
+            }
+            function closeDateSearch() { document.getElementById('dateModal').style.display = 'none'; }
+            function jumpToDate(d) {
+              if (!d) return;
+              var el = document.getElementById('date-' + d);
+              if (!el) { alert(d + ' 날짜에 저장된 메시지가 없습니다.'); return; }
+              closeDateSearch();
+              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            function openRooms() {
+              var html = '';
+              appData.rooms.forEach(function(r) {
+                var act = r.id === appData.activeId ? ' active' : '';
+                html += '<div class="r-item' + act + '"><span class="r-name" onclick="selectRoom(\'' + r.id + '\')">' + r.name + ' (' + r.msgs.length + ')</span>';
+                if (appData.rooms.length > 1) html += '<button class="r-del" onclick="delRoom(\'' + r.id + '\')">삭제</button>';
+                html += '</div>';
+              });
+              document.getElementById('roomList').innerHTML = html;
+              document.getElementById('roomModal').style.display = 'flex';
+            }
+            function closeRooms() { document.getElementById('roomModal').style.display = 'none'; }
+            function selectRoom(id) { appData.activeId = id; save(); render(); closeRooms(); }
+            function addRoom() {
+              var el = document.getElementById('newRoomIn'), nm = el.value.trim();
+              if (!nm) return;
+              var id = 'r_' + Date.now();
+              appData.rooms.push({ id: id, name: nm, sub: '함께한지 1일', av: '', bg: '', msgs: [] });
+              appData.activeId = id; el.value = ''; save(); render(); closeRooms();
+            }
+            function delRoom(id) {
+              if (!confirm('이 채팅방과 메시지를 모두 삭제할까요?')) return;
+              appData.rooms = appData.rooms.filter(function(x){ return x.id !== id; });
+              if (appData.activeId === id) appData.activeId = appData.rooms[0].id;
+              save(); render(); openRooms();
+            }
+            function openSet() { var r = getRoom(); document.getElementById('sName').value = r.name; document.getElementById('sSub').value = r.sub; document.getElementById('setModal').style.display = 'flex'; }
+            function closeSet() { document.getElementById('setModal').style.display = 'none'; }
+            function saveSet() { var r = getRoom(); r.name = document.getElementById('sName').value || '아티스트'; r.sub = document.getElementById('sSub').value || ''; save(); render(); closeSet(); }
+            reloadFromNative();
+          </script>
+          </body>
+          </html>
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pop-backup-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
