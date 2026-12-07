@@ -41,8 +41,8 @@ jobs:
                   applicationId = "com.pop.backup"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "1.1"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -154,13 +154,34 @@ jobs:
                   if (intent.action != "com.pop.backup.NEW_MSG") return
                   val text = intent.getStringExtra("text")?.trim() ?: return
                   if (text.isEmpty()) return
+                  val senderName = intent.getStringExtra("sender")?.trim()?.ifEmpty { "아티스트" } ?: "아티스트"
                   val file = File(context.filesDir, "pop_data.json")
-                  val state = if (file.exists()) {
+                  val root = if (file.exists()) {
                       try { JSONObject(file.readText()) } catch (e: Exception) { JSONObject() }
                   } else JSONObject()
-                  if (!state.has("name")) state.put("name", intent.getStringExtra("sender") ?: "아티스트")
-                  if (!state.has("sub")) state.put("sub", "함께한지 1일")
-                  val msgs = state.optJSONArray("msgs") ?: JSONArray()
+                  val rooms = root.optJSONArray("rooms") ?: JSONArray()
+                  var targetRoom: JSONObject? = null
+                  for (i in 0 until rooms.length()) {
+                      val r = rooms.getJSONObject(i)
+                      if (r.optString("name") == senderName) {
+                          targetRoom = r
+                          break
+                      }
+                  }
+                  if (targetRoom == null) {
+                      val newId = "r_" + System.currentTimeMillis()
+                      targetRoom = JSONObject().apply {
+                          put("id", newId)
+                          put("name", senderName)
+                          put("sub", "함께한지 1일")
+                          put("av", "")
+                          put("bg", "")
+                          put("msgs", JSONArray())
+                      }
+                      rooms.put(targetRoom)
+                      if (!root.has("activeId")) root.put("activeId", newId)
+                  }
+                  val msgs = targetRoom.optJSONArray("msgs") ?: JSONArray()
                   val now = Date()
                   val msg = JSONObject().apply {
                       put("id", System.currentTimeMillis())
@@ -171,8 +192,9 @@ jobs:
                       put("val", text)
                   }
                   msgs.put(msg)
-                  state.put("msgs", msgs)
-                  file.writeText(state.toString())
+                  targetRoom.put("msgs", msgs)
+                  root.put("rooms", rooms)
+                  file.writeText(root.toString())
               }
           }
           EOF
@@ -189,7 +211,7 @@ jobs:
             .dim { background: rgba(0,0,0,0.45); flex: 1; display: flex; flex-direction: column; }
             header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: rgba(0,0,0,0.5); position: sticky; top: 0; z-index: 5; }
             header button { background: none; border: none; color: #fff; font-size: 19px; padding: 4px 8px; }
-            .h-center { text-align: center; }
+            .h-center { text-align: center; cursor: pointer; }
             .h-name { font-size: 16px; font-weight: bold; }
             .h-sub { font-size: 12px; color: #ddd; }
             #chatArea { flex: 1; padding: 12px 14px 120px; }
@@ -213,17 +235,24 @@ jobs:
             #msgIn { flex: 1; border: 1px solid #ccc; border-radius: 18px; padding: 8px 12px; font-size: 14px; }
             .send { background: #6c5ce7; color: #fff; border: none; border-radius: 16px; padding: 8px 14px; font-weight: bold; }
             .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 50; justify-content: center; align-items: center; padding: 16px; }
-            .mbox { background: #fff; color: #222; width: 100%; max-width: 400px; border-radius: 14px; padding: 16px; }
+            .mbox { background: #fff; color: #222; width: 100%; max-width: 400px; border-radius: 14px; padding: 16px; max-height: 85vh; overflow-y: auto; }
             .mbox input { width: 100%; padding: 8px; margin: 4px 0 10px; border: 1px solid #ccc; border-radius: 8px; }
             .mbtn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-weight: bold; margin-top: 6px; background: #6c5ce7; color: #fff; }
             .mbtn.gray { background: #eee; color: #333; }
+            .r-item { display: flex; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid #eee; border-radius: 10px; margin-bottom: 8px; }
+            .r-item.active { border-color: #6c5ce7; background: #f3f0ff; }
+            .r-name { font-weight: bold; flex: 1; }
+            .r-del { background: #ff6b6b; color: #fff; border: none; border-radius: 6px; padding: 4px 8px; font-size: 12px; margin-left: 8px; }
+            .r-add { display: flex; gap: 6px; margin-top: 10px; }
+            .r-add input { margin: 0; flex: 1; }
+            .r-add button { background: #6c5ce7; color: #fff; border: none; border-radius: 8px; padding: 0 14px; font-weight: bold; }
           </style>
           </head>
           <body>
           <div class="dim">
             <header>
               <button onclick="openSet()">⚙️</button>
-              <div class="h-center" onclick="openSet()">
+              <div class="h-center" onclick="openRooms()">
                 <div class="h-name" id="dName">아티스트 이름 ∨</div>
                 <div class="h-sub" id="dSub">함께한지 1일</div>
               </div>
@@ -245,10 +274,23 @@ jobs:
               </div>
             </div>
           </div>
+
+          <div class="modal" id="roomModal">
+            <div class="mbox">
+              <h3 style="margin-top:0">💬 채팅방 목록</h3>
+              <div id="roomList"></div>
+              <div class="r-add">
+                <input type="text" id="newRoomIn" placeholder="새 아티스트 이름 입력">
+                <button onclick="addRoom()">추가</button>
+              </div>
+              <button class="mbtn gray" onclick="closeRooms()">닫기</button>
+            </div>
+          </div>
+
           <div class="modal" id="setModal">
             <div class="mbox">
-              <h3 style="margin-top:0">⚙️ 채팅방 꾸미기</h3>
-              <label>아티스트 이름</label><input type="text" id="sName">
+              <h3 style="margin-top:0">⚙️ 현재 채팅방 꾸미기</h3>
+              <label>아티스트 이름 (알림 이름과 일치시키면 자동 분류)</label><input type="text" id="sName">
               <label>상단 문구</label><input type="text" id="sSub">
               <label>프로필 사진</label><input type="file" accept="image/*" onchange="setImg(event,'av')">
               <label>배경 사진</label><input type="file" accept="image/*" onchange="setImg(event,'bg')">
@@ -256,17 +298,33 @@ jobs:
               <button class="mbtn gray" onclick="closeSet()">닫기</button>
             </div>
           </div>
+
           <script>
-            var state = { name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', msgs: [] };
+            var appData = {
+              activeId: 'r_1',
+              rooms: [{ id: 'r_1', name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', msgs: [] }]
+            };
             var sender = 'a', delMode = false;
             var now = new Date();
             document.getElementById('inD').value = now.toISOString().slice(0,10);
             document.getElementById('inT').value = now.toTimeString().slice(0,5);
+
+            function getRoom() {
+              var r = appData.rooms.find(function(x){ return x.id === appData.activeId; });
+              if (!r) { r = appData.rooms[0]; appData.activeId = r.id; }
+              return r;
+            }
             function reloadFromNative() {
-              try { var raw = window.Android.loadData(); if (raw) state = JSON.parse(raw); } catch(e) {}
+              try {
+                var raw = window.Android.loadData();
+                if (raw) {
+                  var parsed = JSON.parse(raw);
+                  if (parsed.rooms && parsed.rooms.length) appData = parsed;
+                }
+              } catch(e) {}
               render();
             }
-            function save() { try { window.Android.saveData(JSON.stringify(state)); } catch(e) {} }
+            function save() { try { window.Android.saveData(JSON.stringify(appData)); } catch(e) {} }
             function setS(s) {
               sender = s;
               document.getElementById('bA').className = 's-btn' + (s==='a'?' on':'');
@@ -276,7 +334,7 @@ jobs:
             function addMsg() {
               var el = document.getElementById('msgIn'), txt = el.value.trim();
               if (!txt) return;
-              state.msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'txt', val: txt });
+              getRoom().msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'txt', val: txt });
               el.value = ''; save(); render();
             }
             function resizeImg(file, maxW, cb) {
@@ -297,18 +355,19 @@ jobs:
             function addPhoto(e) {
               var f = e.target.files[0]; if (!f) return;
               resizeImg(f, 800, function(url) {
-                state.msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'img', val: url });
+                getRoom().msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'img', val: url });
                 save(); render();
               });
               e.target.value = '';
             }
             function setImg(e, key) {
               var f = e.target.files[0]; if (!f) return;
-              resizeImg(f, key==='av'?200:900, function(url) { state[key] = url; save(); render(); });
+              resizeImg(f, key==='av'?200:900, function(url) { getRoom()[key] = url; save(); render(); });
             }
             function delMsg(id) {
               if (!delMode || !confirm('삭제할까요?')) return;
-              state.msgs = state.msgs.filter(function(m){ return m.id !== id; });
+              var r = getRoom();
+              r.msgs = r.msgs.filter(function(m){ return m.id !== id; });
               save(); render();
             }
             function fmtTime(t) {
@@ -317,30 +376,57 @@ jobs:
               return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + m;
             }
             function render() {
-              document.getElementById('dName').textContent = state.name + ' ∨';
-              document.getElementById('dSub').textContent = state.sub;
-              document.body.style.backgroundImage = state.bg ? 'url(' + state.bg + ')' : 'none';
-              state.msgs.sort(function(a,b){ return (a.d+a.t).localeCompare(b.d+b.t) || a.id - b.id; });
+              var r = getRoom();
+              document.getElementById('dName').textContent = r.name + ' ∨';
+              document.getElementById('dSub').textContent = r.sub;
+              document.body.style.backgroundImage = r.bg ? 'url(' + r.bg + ')' : 'none';
+              r.msgs.sort(function(a,b){ return (a.d+a.t).localeCompare(b.d+b.t) || a.id - b.id; });
               var html = '', lastD = '';
-              for (var i = 0; i < state.msgs.length; i++) {
-                var m = state.msgs[i];
+              for (var i = 0; i < r.msgs.length; i++) {
+                var m = r.msgs[i];
                 if (m.d !== lastD) { html += '<div class="date-div"><span class="date-pill">' + m.d + '</span></div>'; lastD = m.d; }
                 var content = m.type === 'img'
                   ? '<img class="bub-img" src="' + m.val + '" onclick="delMsg(' + m.id + ')">'
                   : '<div class="' + (m.s==='a'?'bub-a':'bub-m') + '" onclick="delMsg(' + m.id + ')">' + m.val.replace(/</g,'&lt;') + '</div>';
                 if (m.s === 'a') {
-                  var av = state.av ? '<img class="avatar" src="' + state.av + '">' : '<div class="avatar"></div>';
-                  html += '<div class="grp-a">' + av + '<div class="col"><div class="meta">' + state.name + ' <span class="badge">✓</span> ' + fmtTime(m.t) + '</div>' + content + '</div></div>';
+                  var av = r.av ? '<img class="avatar" src="' + r.av + '">' : '<div class="avatar"></div>';
+                  html += '<div class="grp-a">' + av + '<div class="col"><div class="meta">' + r.name + ' <span class="badge">✓</span> ' + fmtTime(m.t) + '</div>' + content + '</div></div>';
                 } else {
                   html += '<div class="grp-m"><div class="meta">나 ' + fmtTime(m.t) + '</div>' + content + '</div>';
                 }
               }
-              if (!state.msgs.length) html = '<div class="date-div"><span class="date-pill">⚙️을 눌러 프로필과 배경을 설정하세요.</span></div>';
+              if (!r.msgs.length) html = '<div class="date-div"><span class="date-pill">상단 이름을 눌러 채팅방을 추가하거나 ⚙️에서 꾸며보세요.</span></div>';
               document.getElementById('chatArea').innerHTML = html;
             }
-            function openSet() { document.getElementById('sName').value = state.name; document.getElementById('sSub').value = state.sub; document.getElementById('setModal').style.display = 'flex'; }
+            function openRooms() {
+              var html = '';
+              appData.rooms.forEach(function(r) {
+                var act = r.id === appData.activeId ? ' active' : '';
+                html += '<div class="r-item' + act + '"><span class="r-name" onclick="selectRoom(\'' + r.id + '\')">' + r.name + ' (' + r.msgs.length + ')</span>';
+                if (appData.rooms.length > 1) html += '<button class="r-del" onclick="delRoom(\'' + r.id + '\')">삭제</button>';
+                html += '</div>';
+              });
+              document.getElementById('roomList').innerHTML = html;
+              document.getElementById('roomModal').style.display = 'flex';
+            }
+            function closeRooms() { document.getElementById('roomModal').style.display = 'none'; }
+            function selectRoom(id) { appData.activeId = id; save(); render(); closeRooms(); }
+            function addRoom() {
+              var el = document.getElementById('newRoomIn'), nm = el.value.trim();
+              if (!nm) return;
+              var id = 'r_' + Date.now();
+              appData.rooms.push({ id: id, name: nm, sub: '함께한지 1일', av: '', bg: '', msgs: [] });
+              appData.activeId = id; el.value = ''; save(); render(); closeRooms();
+            }
+            function delRoom(id) {
+              if (!confirm('이 채팅방과 메시지를 모두 삭제할까요?')) return;
+              appData.rooms = appData.rooms.filter(function(x){ return x.id !== id; });
+              if (appData.activeId === id) appData.activeId = appData.rooms[0].id;
+              save(); render(); openRooms();
+            }
+            function openSet() { var r = getRoom(); document.getElementById('sName').value = r.name; document.getElementById('sSub').value = r.sub; document.getElementById('setModal').style.display = 'flex'; }
             function closeSet() { document.getElementById('setModal').style.display = 'none'; }
-            function saveSet() { state.name = document.getElementById('sName').value || '아티스트'; state.sub = document.getElementById('sSub').value || ''; save(); render(); closeSet(); }
+            function saveSet() { var r = getRoom(); r.name = document.getElementById('sName').value || '아티스트'; r.sub = document.getElementById('sSub').value || ''; save(); render(); closeSet(); }
             reloadFromNative();
           </script>
           </body>
