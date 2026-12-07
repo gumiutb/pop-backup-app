@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  * { box-sizing: border-box; font-family: sans-serif; }
+  body { margin: 0; background: #1e1e1e center/cover fixed no-repeat; color: #fff; min-height: 100vh; display: flex; flex-direction: column; }
+  .dim { background: rgba(0,0,0,0.45); flex: 1; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: rgba(0,0,0,0.5); position: sticky; top: 0; z-index: 5; }
+  header button { background: none; border: none; color: #fff; font-size: 19px; padding: 4px 8px; }
+  .h-center { text-align: center; }
+  .h-name { font-size: 16px; font-weight: bold; }
+  .h-sub { font-size: 12px; color: #ddd; }
+  #chatArea { flex: 1; padding: 12px 14px 120px; }
+  .date-div { text-align: center; margin: 14px 0; }
+  .date-pill { background: rgba(0,0,0,0.5); padding: 4px 12px; border-radius: 12px; font-size: 12px; }
+  .grp-a { display: flex; gap: 8px; margin-bottom: 14px; align-items: flex-start; }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: #555; flex-shrink: 0; }
+  .col { display: flex; flex-direction: column; align-items: flex-start; max-width: 78%; }
+  .meta { font-size: 12px; color: #eee; margin-bottom: 4px; display: flex; align-items: center; gap: 4px; }
+  .badge { background: #fff; color: #222; border-radius: 50%; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; }
+  .bub-a { background: #fff; color: #111; padding: 9px 13px; border-radius: 16px; font-size: 14px; line-height: 1.4; margin-bottom: 5px; white-space: pre-wrap; word-break: break-word; }
+  .grp-m { display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 14px; }
+  .bub-m { background: rgba(98,114,148,0.85); color: #fff; padding: 9px 13px; border-radius: 16px; font-size: 14px; line-height: 1.4; margin-bottom: 5px; max-width: 78%; white-space: pre-wrap; word-break: break-word; }
+  .bub-img { max-width: 200px; border-radius: 12px; margin-bottom: 5px; display: block; }
+  .composer { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; color: #222; padding: 8px 10px; border-top: 1px solid #ddd; z-index: 10; }
+  .c-top { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
+  .s-btn { border: none; background: #eee; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; color: #555; }
+  .s-btn.on { background: #6c5ce7; color: #fff; }
+  .dt { border: 1px solid #ccc; border-radius: 8px; padding: 2px 5px; font-size: 11px; }
+  .c-row { display: flex; gap: 6px; align-items: center; }
+  #msgIn { flex: 1; border: 1px solid #ccc; border-radius: 18px; padding: 8px 12px; font-size: 14px; }
+  .send { background: #6c5ce7; color: #fff; border: none; border-radius: 16px; padding: 8px 14px; font-weight: bold; }
+  .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 50; justify-content: center; align-items: center; padding: 16px; }
+  .mbox { background: #fff; color: #222; width: 100%; max-width: 400px; border-radius: 14px; padding: 16px; }
+  .mbox input { width: 100%; padding: 8px; margin: 4px 0 10px; border: 1px solid #ccc; border-radius: 8px; }
+  .mbtn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-weight: bold; margin-top: 6px; background: #6c5ce7; color: #fff; }
+  .mbtn.gray { background: #eee; color: #333; }
+</style>
+</head>
+<body>
+<div class="dim">
+  <header>
+    <button onclick="openSet()">⚙️</button>
+    <div class="h-center" onclick="openSet()">
+      <div class="h-name" id="dName">아티스트 이름 ∨</div>
+      <div class="h-sub" id="dSub">함께한지 1일</div>
+    </div>
+    <button onclick="toggleDel()" id="delBtn">🗑️</button>
+  </header>
+  <div id="chatArea"></div>
+  <div class="composer">
+    <div class="c-top">
+      <button class="s-btn on" id="bA" onclick="setS('a')">아티스트</button>
+      <button class="s-btn" id="bM" onclick="setS('m')">나</button>
+      <input type="date" id="inD" class="dt">
+      <input type="time" id="inT" class="dt">
+    </div>
+    <div class="c-row">
+      <button class="s-btn" onclick="document.getElementById('pIn').click()">🖼️</button>
+      <input type="file" id="pIn" accept="image/*" style="display:none" onchange="addPhoto(event)">
+      <input type="text" id="msgIn" placeholder="메시지 직접 입력...">
+      <button class="send" onclick="addMsg()">저장</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="setModal">
+  <div class="mbox">
+    <h3 style="margin-top:0">⚙️ 채팅방 꾸미기</h3>
+    <label>아티스트 이름</label><input type="text" id="sName">
+    <label>상단 문구</label><input type="text" id="sSub">
+    <label>프로필 사진</label><input type="file" accept="image/*" onchange="setImg(event,'av')">
+    <label>배경 사진</label><input type="file" accept="image/*" onchange="setImg(event,'bg')">
+    <button class="mbtn" onclick="saveSet()">저장</button>
+    <button class="mbtn gray" onclick="closeSet()">닫기</button>
+  </div>
+</div>
+<script>
+  var state = { name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', msgs: [] };
+  var sender = 'a', delMode = false;
+  var now = new Date();
+  document.getElementById('inD').value = now.toISOString().slice(0,10);
+  document.getElementById('inT').value = now.toTimeString().slice(0,5);
+
+  function reloadFromNative() {
+    try {
+      var raw = window.Android.loadData();
+      if (raw) state = JSON.parse(raw);
+    } catch(e) {}
+    render();
+  }
+  function save() {
+    try { window.Android.saveData(JSON.stringify(state)); } catch(e) {}
+  }
+  function setS(s) {
+    sender = s;
+    document.getElementById('bA').className = 's-btn' + (s==='a'?' on':'');
+    document.getElementById('bM').className = 's-btn' + (s==='m'?' on':'');
+  }
+  function toggleDel() {
+    delMode = !delMode;
+    document.getElementById('delBtn').textContent = delMode ? '✅' : '🗑️';
+  }
+  function addMsg() {
+    var el = document.getElementById('msgIn'), txt = el.value.trim();
+    if (!txt) return;
+    state.msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'txt', val: txt });
+    el.value = ''; save(); render();
+  }
+  function resizeImg(file, maxW, cb) {
+    var r = new FileReader();
+    r.onload = function(e) {
+      var img = new Image();
+      img.onload = function() {
+        var w = img.width, h = img.height;
+        if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        cb(c.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = e.target.result;
+    };
+    r.readAsDataURL(file);
+  }
+  function addPhoto(e) {
+    var f = e.target.files[0]; if (!f) return;
+    resizeImg(f, 800, function(url) {
+      state.msgs.push({ id: Date.now(), s: sender, d: document.getElementById('inD').value, t: document.getElementById('inT').value, type: 'img', val: url });
+      save(); render();
+    });
+    e.target.value = '';
+  }
+  function setImg(e, key) {
+    var f = e.target.files[0]; if (!f) return;
+    resizeImg(f, key==='av'?200:900, function(url) { state[key] = url; save(); render(); });
+  }
+  function delMsg(id) {
+    if (!delMode || !confirm('삭제할까요?')) return;
+    state.msgs = state.msgs.filter(function(m){ return m.id !== id; });
+    save(); render();
+  }
+  function fmtTime(t) {
+    if (!t) return '';
+    var p = t.split(':'), h = +p[0], m = p[1];
+    return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + m;
+  }
+  function render() {
+    document.getElementById('dName').textContent = state.name + ' ∨';
+    document.getElementById('dSub').textContent = state.sub;
+    document.body.style.backgroundImage = state.bg ? 'url(' + state.bg + ')' : 'none';
+    state.msgs.sort(function(a,b){ return (a.d+a.t).localeCompare(b.d+b.t) || a.id - b.id; });
+    var html = '', lastD = '';
+    for (var i = 0; i < state.msgs.length; i++) {
+      var m = state.msgs[i];
+      if (m.d !== lastD) { html += '<div class="date-div"><span class="date-pill">' + m.d + '</span></div>'; lastD = m.d; }
+      var content = m.type === 'img'
+        ? '<img class="bub-img" src="' + m.val + '" onclick="delMsg(' + m.id + ')">'
+        : '<div class="' + (m.s==='a'?'bub-a':'bub-m') + '" onclick="delMsg(' + m.id + ')">' + m.val.replace(/</g,'&lt;') + '</div>';
+      if (m.s === 'a') {
+        var av = state.av ? '<img class="avatar" src="' + state.av + '">' : '<div class="avatar"></div>';
+        html += '<div class="grp-a">' + av + '<div class="col"><div class="meta">' + state.name + ' <span class="badge">✓</span> ' + fmtTime(m.t) + '</div>' + content + '</div></div>';
+      } else {
+        html += '<div class="grp-m"><div class="meta">나 ' + fmtTime(m.t) + '</div>' + content + '</div>';
+      }
+    }
+    if (!state.msgs.length) html = '<div class="date-div"><span class="date-pill">⚙️을 눌러 프로필과 배경을 설정하세요.</span></div>';
+    document.getElementById('chatArea').innerHTML = html;
+  }
+  function openSet() { document.getElementById('sName').value = state.name; document.getElementById('sSub').value = state.sub; document.getElementById('setModal').style.display = 'flex'; }
+  function closeSet() { document.getElementById('setModal').style.display = 'none'; }
+  function saveSet() { state.name = document.getElementById('sName').value || '아티스트'; state.sub = document.getElementById('sSub').value || ''; save(); render(); closeSet(); }
+  reloadFromNative();
+</script>
+</body>
+</html>
