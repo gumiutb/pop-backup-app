@@ -41,8 +41,8 @@ jobs:
                   applicationId = "com.pop.backup"
                   minSdk = 26
                   targetSdk = 34
-                  versionCode = 4
-                  versionName = "1.3"
+                  versionCode = 5
+                  versionName = "1.4"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -176,6 +176,7 @@ jobs:
                           put("sub", "함께한지 1일")
                           put("av", "")
                           put("bg", "")
+                          put("bgColor", "dark")
                           put("msgs", JSONArray())
                       }
                       rooms.put(targetRoom)
@@ -207,9 +208,10 @@ jobs:
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <style>
             * { box-sizing: border-box; font-family: sans-serif; }
-            body { margin: 0; background: #1e1e1e center/cover fixed no-repeat; color: #fff; min-height: 100vh; display: flex; flex-direction: column; }
-            .dim { background: rgba(0,0,0,0.45); flex: 1; display: flex; flex-direction: column; }
-            header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: rgba(0,0,0,0.5); position: sticky; top: 0; z-index: 5; }
+            body { margin: 0; background: #111111 center/cover fixed no-repeat; color: #fff; min-height: 100vh; display: flex; flex-direction: column; }
+            .dim { background: transparent; flex: 1; display: flex; flex-direction: column; }
+            body.has-bg .dim { background: rgba(0,0,0,0.45); }
+            header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; background: rgba(0,0,0,0.65); position: sticky; top: 0; z-index: 5; }
             header button { background: none; border: none; color: #fff; font-size: 19px; padding: 4px 6px; }
             .h-side { display: flex; align-items: center; gap: 2px; min-width: 64px; }
             .h-side.right { justify-content: flex-end; }
@@ -218,7 +220,8 @@ jobs:
             .h-sub { font-size: 12px; color: #ddd; }
             #chatArea { flex: 1; padding: 12px 14px 120px; }
             .date-div { text-align: center; margin: 14px 0; scroll-margin-top: 72px; }
-            .date-pill { background: rgba(0,0,0,0.5); padding: 4px 12px; border-radius: 12px; font-size: 12px; }
+            .date-pill { background: rgba(255,255,255,0.16); padding: 4px 12px; border-radius: 12px; font-size: 12px; }
+            body.has-bg .date-pill { background: rgba(0,0,0,0.5); }
             .grp-a { display: flex; gap: 8px; margin-bottom: 14px; align-items: flex-start; }
             .avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: #555; flex-shrink: 0; }
             .col { display: flex; flex-direction: column; align-items: flex-start; max-width: 78%; }
@@ -226,9 +229,22 @@ jobs:
             .badge { background: #fff; color: #222; border-radius: 50%; width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; }
             .bub-a { background: #fff; color: #111; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.4; margin-bottom: 6px; white-space: pre-wrap; word-break: break-word; }
             .grp-m { display: flex; flex-direction: column; align-items: flex-end; margin-bottom: 14px; }
-            .bub-m { background: rgba(98,114,148,0.85); color: #fff; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.4; margin-bottom: 6px; max-width: 78%; white-space: pre-wrap; word-break: break-word; }
+            .bub-m { background: rgba(98,114,148,0.9); color: #fff; padding: 9px 13px; border-radius: 18px; font-size: 14px; line-height: 1.4; margin-bottom: 6px; max-width: 78%; white-space: pre-wrap; word-break: break-word; }
             .bub-img { max-width: 200px; border-radius: 12px; margin-bottom: 6px; display: block; }
             .bub-stk { width: 120px; height: 120px; object-fit: contain; margin-bottom: 6px; display: block; }
+
+            /* 하얀색(라이트) 배경 테마 */
+            body.light { background-color: #ffffff; color: #111; }
+            body.light .dim { background: transparent; }
+            body.light.has-bg .dim { background: rgba(255,255,255,0.35); }
+            body.light header { background: rgba(255,255,255,0.92); border-bottom: 1px solid #e5e5e5; }
+            body.light header button, body.light .h-name { color: #111; }
+            body.light .h-sub { color: #666; }
+            body.light .date-pill { background: rgba(0,0,0,0.08); color: #555; }
+            body.light .meta { color: #555; }
+            body.light .badge { background: #222; color: #fff; }
+            body.light .bub-a { background: #f0f0f0; color: #111; }
+
             .composer { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; color: #222; padding: 8px 10px; border-top: 1px solid #ddd; z-index: 10; }
             .c-top { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; flex-wrap: wrap; }
             .s-btn { border: none; background: #eee; padding: 4px 10px; border-radius: 12px; font-size: 12px; font-weight: bold; color: #555; }
@@ -242,6 +258,10 @@ jobs:
             .mbox input { width: 100%; padding: 8px; margin: 4px 0 10px; border: 1px solid #ccc; border-radius: 8px; }
             .mbtn { width: 100%; padding: 10px; border: none; border-radius: 8px; font-weight: bold; margin-top: 6px; background: #6c5ce7; color: #fff; }
             .mbtn.gray { background: #eee; color: #333; }
+            .bg-opts { display: flex; gap: 8px; margin: 6px 0 12px; }
+            .bg-opt { flex: 1; padding: 9px; border: 2px solid #ddd; border-radius: 8px; font-weight: bold; font-size: 13px; background: #fff; color: #222; }
+            .bg-opt.dark-btn { background: #111; color: #fff; }
+            .bg-opt.on { border-color: #6c5ce7; }
             .r-item { display: flex; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid #eee; border-radius: 10px; margin-bottom: 8px; }
             .r-item.active { border-color: #6c5ce7; background: #f3f0ff; }
             .r-name { font-weight: bold; flex: 1; }
@@ -330,8 +350,14 @@ jobs:
               <h3 style="margin-top:0">⚙️ 현재 채팅방 꾸미기</h3>
               <label>아티스트 이름 (알림 이름과 일치시키면 자동 분류)</label><input type="text" id="sName">
               <label>상단 문구</label><input type="text" id="sSub">
+              <label>배경색</label>
+              <div class="bg-opts">
+                <button type="button" class="bg-opt dark-btn" id="bgDarkBtn" onclick="setBgColor('dark')">검정색</button>
+                <button type="button" class="bg-opt" id="bgLightBtn" onclick="setBgColor('light')">하얀색</button>
+              </div>
               <label>프로필 사진</label><input type="file" accept="image/*" onchange="setImg(event,'av')">
               <label>배경 사진</label><input type="file" accept="image/*" onchange="setImg(event,'bg')">
+              <button class="mbtn gray" onclick="clearBgImg()" style="margin-top:0;margin-bottom:8px;">배경 사진 지우기</button>
               <button class="mbtn" onclick="saveSet()">저장</button>
               <button class="mbtn gray" onclick="closeSet()">닫기</button>
             </div>
@@ -341,7 +367,7 @@ jobs:
             var appData = {
               activeId: 'r_1',
               stickers: [],
-              rooms: [{ id: 'r_1', name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', msgs: [] }]
+              rooms: [{ id: 'r_1', name: '아티스트 이름', sub: '함께한지 1일', av: '', bg: '', bgColor: 'dark', msgs: [] }]
             };
             var sender = 'a', delMode = false;
             var now = new Date();
@@ -483,6 +509,20 @@ jobs:
               var f = e.target.files[0]; if (!f) return;
               resizeImg(f, key==='av'?200:900, function(url) { getRoom()[key] = url; save(); render(); });
             }
+            function clearBgImg() {
+              getRoom().bg = '';
+              save(); render();
+            }
+            function setBgColor(c) {
+              getRoom().bgColor = c;
+              updateBgColorBtns();
+              save(); render();
+            }
+            function updateBgColorBtns() {
+              var c = getRoom().bgColor || 'dark';
+              document.getElementById('bgDarkBtn').className = 'bg-opt dark-btn' + (c === 'dark' ? ' on' : '');
+              document.getElementById('bgLightBtn').className = 'bg-opt' + (c === 'light' ? ' on' : '');
+            }
             function delMsg(id) {
               if (!delMode || !confirm('삭제할까요?')) return;
               var r = getRoom();
@@ -498,6 +538,8 @@ jobs:
               var r = getRoom();
               document.getElementById('dName').textContent = r.name + ' ∨';
               document.getElementById('dSub').textContent = r.sub;
+              var isLight = r.bgColor === 'light';
+              document.body.className = (isLight ? 'light' : '') + (r.bg ? ' has-bg' : '');
               document.body.style.backgroundImage = r.bg ? 'url(' + r.bg + ')' : 'none';
               r.msgs.sort(function(a,b){ return (a.d+a.t).localeCompare(b.d+b.t) || a.id - b.id; });
               var html = '', lastD = '';
@@ -569,7 +611,7 @@ jobs:
               var el = document.getElementById('newRoomIn'), nm = el.value.trim();
               if (!nm) return;
               var id = 'r_' + Date.now();
-              appData.rooms.push({ id: id, name: nm, sub: '함께한지 1일', av: '', bg: '', msgs: [] });
+              appData.rooms.push({ id: id, name: nm, sub: '함께한지 1일', av: '', bg: '', bgColor: 'dark', msgs: [] });
               appData.activeId = id; el.value = ''; save(); render(); closeRooms();
             }
             function delRoom(id) {
@@ -578,7 +620,13 @@ jobs:
               if (appData.activeId === id) appData.activeId = appData.rooms[0].id;
               save(); render(); openRooms();
             }
-            function openSet() { var r = getRoom(); document.getElementById('sName').value = r.name; document.getElementById('sSub').value = r.sub; document.getElementById('setModal').style.display = 'flex'; }
+            function openSet() {
+              var r = getRoom();
+              document.getElementById('sName').value = r.name;
+              document.getElementById('sSub').value = r.sub;
+              updateBgColorBtns();
+              document.getElementById('setModal').style.display = 'flex';
+            }
             function closeSet() { document.getElementById('setModal').style.display = 'none'; }
             function saveSet() { var r = getRoom(); r.name = document.getElementById('sName').value || '아티스트'; r.sub = document.getElementById('sSub').value || ''; save(); render(); closeSet(); }
             reloadFromNative();
